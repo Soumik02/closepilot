@@ -1,6 +1,7 @@
 
 import os
 import tomllib
+import secrets
 from pathlib import Path
 
 from supabase import create_client
@@ -8,20 +9,28 @@ from mcp.server.fastmcp import FastMCP
 
 mcp = FastMCP("ClosePilot")
 
-# Load credentials from Render environment variables.
-# If not available, use local secrets for Claude Desktop.
+# ----------------------------------
+# SUPABASE CONNECTION
+# ----------------------------------
+
 SUPABASE_URL = os.environ.get("SUPABASE_URL")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY")
 
 if not SUPABASE_URL or not SUPABASE_KEY:
     secrets_file = Path(__file__).parent / ".streamlit" / "secrets.toml"
+
     with open(secrets_file, "rb") as file:
-        secrets = tomllib.load(file)
-    SUPABASE_URL = secrets["SUPABASE_URL"]
-    SUPABASE_KEY = secrets["SUPABASE_KEY"]
+        local_secrets = tomllib.load(file)
+
+    SUPABASE_URL = local_secrets["SUPABASE_URL"]
+    SUPABASE_KEY = local_secrets["SUPABASE_KEY"]
 
 supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
 
+
+# ----------------------------------
+# TOOL 1: CREATE EXCEPTION
+# ----------------------------------
 
 @mcp.tool()
 def create_exception(
@@ -60,6 +69,10 @@ def create_exception(
     return f"Created successfully. Exception ID: {created['id']}"
 
 
+# ----------------------------------
+# TOOL 2: LIST EXCEPTIONS
+# ----------------------------------
+
 @mcp.tool()
 def list_exceptions(limit: int = 50) -> str:
     """List recent finance exceptions."""
@@ -74,6 +87,10 @@ def list_exceptions(limit: int = 50) -> str:
 
     return str(result.data)
 
+
+# ----------------------------------
+# TOOL 3: UPDATE EXCEPTION STATUS
+# ----------------------------------
 
 @mcp.tool()
 def update_exception_status(exception_id: int, status: str) -> str:
@@ -103,6 +120,10 @@ def update_exception_status(exception_id: int, status: str) -> str:
     return f"Exception {exception_id} updated to {status}."
 
 
+# ----------------------------------
+# TOOL 4: LIST ACTIVITY
+# ----------------------------------
+
 @mcp.tool()
 def list_activity(limit: int = 50) -> str:
     """Show recent ClosePilot activity."""
@@ -118,26 +139,66 @@ def list_activity(limit: int = 50) -> str:
     return str(result.data)
 
 
+# ----------------------------------
+# SERVER STARTUP
+# ----------------------------------
+
 if __name__ == "__main__":
+
+    # REMOTE SERVER: RENDER
     if os.environ.get("MCP_TRANSPORT") == "http":
+
         import uvicorn
         from starlette.middleware.base import BaseHTTPMiddleware
         from starlette.responses import JSONResponse
 
-        token = os.environ.get("MCP_AUTH_TOKEN")
+        token = os.environ.get("MCP_AUTH_TOKEN", "").strip()
+
         if not token:
-            raise RuntimeError("MCP_AUTH_TOKEN environment variable is required.")
+            raise RuntimeError(
+                "MCP_AUTH_TOKEN environment variable is required."
+            )
 
         class TokenMiddleware(BaseHTTPMiddleware):
+
             async def dispatch(self, request, call_next):
-                if request.headers.get("authorization") != f"Bearer {token}":
+
+                auth = request.headers.get(
+                    "authorization", ""
+                ).strip()
+
+                has_bearer = auth.lower().startswith("bearer ")
+
+                supplied = (
+                    auth[7:].strip()
+                    if has_bearer
+                    else ""
+                )
+
+                token_match = (
+                    bool(supplied)
+                    and secrets.compare_digest(supplied, token)
+                )
+
+                # Safe diagnostic: never prints the token.
+                print(
+                    "AUTH DIAGNOSTIC:",
+                    "header_present =", bool(auth),
+                    "bearer_prefix =", has_bearer,
+                    "token_configured =", bool(token),
+                    "token_match =", token_match
+                )
+
+                if not token_match:
                     return JSONResponse(
                         {"error": "Unauthorized"},
                         status_code=401
                     )
+
                 return await call_next(request)
 
         app = mcp.streamable_http_app()
+
         app.add_middleware(TokenMiddleware)
 
         uvicorn.run(
@@ -145,5 +206,7 @@ if __name__ == "__main__":
             host="0.0.0.0",
             port=int(os.environ.get("PORT", "8000"))
         )
+
+    # LOCAL SERVER: CLAUDE DESKTOP
     else:
         mcp.run()
