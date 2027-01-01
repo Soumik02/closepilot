@@ -9,6 +9,7 @@ from mcp.server.fastmcp import FastMCP
 
 mcp = FastMCP("ClosePilot")
 
+
 # ----------------------------------
 # SUPABASE CONNECTION
 # ----------------------------------
@@ -93,7 +94,10 @@ def list_exceptions(limit: int = 50) -> str:
 # ----------------------------------
 
 @mcp.tool()
-def update_exception_status(exception_id: int, status: str) -> str:
+def update_exception_status(
+    exception_id: int,
+    status: str
+) -> str:
     """Update an exception status."""
 
     allowed = ["Pending", "In Progress", "Resolved"]
@@ -149,8 +153,10 @@ if __name__ == "__main__":
     if os.environ.get("MCP_TRANSPORT") == "http":
 
         import uvicorn
+
         from starlette.middleware.base import BaseHTTPMiddleware
         from starlette.responses import JSONResponse
+        from mcp.server.transport_security import TransportSecuritySettings
 
         token = os.environ.get("MCP_AUTH_TOKEN", "").strip()
 
@@ -180,7 +186,6 @@ if __name__ == "__main__":
                     and secrets.compare_digest(supplied, token)
                 )
 
-                # Safe diagnostic: never prints the token.
                 print(
                     "AUTH DIAGNOSTIC:",
                     "header_present =", bool(auth),
@@ -197,7 +202,17 @@ if __name__ == "__main__":
 
                 return await call_next(request)
 
-        app = mcp.streamable_http_app()
+        # Allow the official Render hostname.
+        security = TransportSecuritySettings(
+            allowed_hosts=[
+                "closepilot-mcp-soumik.onrender.com",
+                "closepilot-mcp-soumik.onrender.com:*"
+            ]
+        )
+
+        app = mcp.streamable_http_app(
+            transport_security=security
+        )
 
         app.add_middleware(TokenMiddleware)
 
