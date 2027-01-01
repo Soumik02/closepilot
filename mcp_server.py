@@ -6,8 +6,24 @@ from pathlib import Path
 
 from supabase import create_client
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 
-mcp = FastMCP("ClosePilot")
+
+# ----------------------------------
+# MCP SERVER CONFIGURATION
+# ----------------------------------
+
+security = TransportSecuritySettings(
+    allowed_hosts=[
+        "closepilot-mcp-soumik.onrender.com",
+        "closepilot-mcp-soumik.onrender.com:*"
+    ]
+)
+
+mcp = FastMCP(
+    "ClosePilot",
+    transport_security=security
+)
 
 
 # ----------------------------------
@@ -18,7 +34,12 @@ SUPABASE_URL = os.environ.get("SUPABASE_URL")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY")
 
 if not SUPABASE_URL or not SUPABASE_KEY:
-    secrets_file = Path(__file__).parent / ".streamlit" / "secrets.toml"
+
+    secrets_file = (
+        Path(__file__).parent
+        / ".streamlit"
+        / "secrets.toml"
+    )
 
     with open(secrets_file, "rb") as file:
         local_secrets = tomllib.load(file)
@@ -26,7 +47,10 @@ if not SUPABASE_URL or not SUPABASE_KEY:
     SUPABASE_URL = local_secrets["SUPABASE_URL"]
     SUPABASE_KEY = local_secrets["SUPABASE_KEY"]
 
-supabase = create_client(SUPABASE_URL, SUPABASE_KEY)
+supabase = create_client(
+    SUPABASE_URL,
+    SUPABASE_KEY
+)
 
 
 # ----------------------------------
@@ -54,7 +78,12 @@ def create_exception(
         "status": "Pending"
     }
 
-    result = supabase.table("exceptions").insert(record).execute()
+    result = (
+        supabase
+        .table("exceptions")
+        .insert(record)
+        .execute()
+    )
 
     if not result.data:
         return "Could not create exception."
@@ -67,7 +96,10 @@ def create_exception(
         "details": f"Created exception: {title}"
     }).execute()
 
-    return f"Created successfully. Exception ID: {created['id']}"
+    return (
+        f"Created successfully. "
+        f"Exception ID: {created['id']}"
+    )
 
 
 # ----------------------------------
@@ -79,7 +111,8 @@ def list_exceptions(limit: int = 50) -> str:
     """List recent finance exceptions."""
 
     result = (
-        supabase.table("exceptions")
+        supabase
+        .table("exceptions")
         .select("*")
         .order("id", desc=True)
         .limit(min(max(limit, 1), 100))
@@ -100,13 +133,21 @@ def update_exception_status(
 ) -> str:
     """Update an exception status."""
 
-    allowed = ["Pending", "In Progress", "Resolved"]
+    allowed = [
+        "Pending",
+        "In Progress",
+        "Resolved"
+    ]
 
     if status not in allowed:
-        return "Invalid status. Choose Pending, In Progress, or Resolved."
+        return (
+            "Invalid status. Choose Pending, "
+            "In Progress, or Resolved."
+        )
 
     result = (
-        supabase.table("exceptions")
+        supabase
+        .table("exceptions")
         .update({"status": status})
         .eq("id", exception_id)
         .execute()
@@ -121,7 +162,10 @@ def update_exception_status(
         "details": f"Status changed to {status}"
     }).execute()
 
-    return f"Exception {exception_id} updated to {status}."
+    return (
+        f"Exception {exception_id} "
+        f"updated to {status}."
+    )
 
 
 # ----------------------------------
@@ -133,7 +177,8 @@ def list_activity(limit: int = 50) -> str:
     """Show recent ClosePilot activity."""
 
     result = (
-        supabase.table("activity")
+        supabase
+        .table("activity")
         .select("*")
         .order("id", desc=True)
         .limit(min(max(limit, 1), 100))
@@ -150,15 +195,17 @@ def list_activity(limit: int = 50) -> str:
 if __name__ == "__main__":
 
     # REMOTE SERVER: RENDER
+
     if os.environ.get("MCP_TRANSPORT") == "http":
 
         import uvicorn
 
         from starlette.middleware.base import BaseHTTPMiddleware
         from starlette.responses import JSONResponse
-        from mcp.server.transport_security import TransportSecuritySettings
 
-        token = os.environ.get("MCP_AUTH_TOKEN", "").strip()
+        token = os.environ.get(
+            "MCP_AUTH_TOKEN", ""
+        ).strip()
 
         if not token:
             raise RuntimeError(
@@ -183,7 +230,10 @@ if __name__ == "__main__":
 
                 token_match = (
                     bool(supplied)
-                    and secrets.compare_digest(supplied, token)
+                    and secrets.compare_digest(
+                        supplied,
+                        token
+                    )
                 )
 
                 print(
@@ -202,17 +252,7 @@ if __name__ == "__main__":
 
                 return await call_next(request)
 
-        # Allow the official Render hostname.
-        security = TransportSecuritySettings(
-            allowed_hosts=[
-                "closepilot-mcp-soumik.onrender.com",
-                "closepilot-mcp-soumik.onrender.com:*"
-            ]
-        )
-
-        app = mcp.streamable_http_app(
-            transport_security=security
-        )
+        app = mcp.streamable_http_app()
 
         app.add_middleware(TokenMiddleware)
 
@@ -223,5 +263,6 @@ if __name__ == "__main__":
         )
 
     # LOCAL SERVER: CLAUDE DESKTOP
+
     else:
         mcp.run()
